@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Ramp client connections to find the throughput PLATEAU and prove WHO is the
+# Ramp client connections to find the throughput PLATEAU and see WHO is the
 # bottleneck: samples server vs client CPU during each step.
-#   server maxed + client headroom  = server-bound  = VALID measurement
-#   client maxed + server headroom  = client-bound  = need a bigger client box
+#   server maxed + client headroom  = server-bound  = the engine's own number
+#   client maxed + server headroom  = client-bound  = need a bigger client
+# The server's CPU is read with docker stats, so only when the engine runs on this
+# box. With two boxes, watch the server's CPU there while this runs.
 # Run against an already-up engine. Usage: ramp.sh <host> <port> <cluster:0|1>
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -14,12 +16,17 @@ host="${1:?host}"; port="${2:?port}"; cluster="${3:-0}"
 : "${RAMP_DATA:=100}"
 : "${RAMP_TIME:=10}"
 cflag=(); [ "$cluster" = "1" ] && cflag=(--cluster-mode)
-scores=$(echo "$SERVER_CPUS" | awk -F- '{print ($2? $2-$1+1 : 1)}')  # server core count
+count() { awk -F- '{print ($2? $2-$1+1 : 1)}' <<< "$1"; }   # CPUs in "a-b"
+scores=$(count "$SERVER_CPUS")                              # the engine's cores
+climit=$(count "$CLIENT_CPUS")                              # what memtier can use:
+[ "$RAMP_THREADS" -lt "$climit" ] && climit=$RAMP_THREADS   # one CPU a thread at most
+docker ps --format '{{.Names}}' | grep -q '^eng' && here=1 || here=0
 
 [ "$POPULATE" = "1" ] && bash "$HERE/populate.sh" "$host" "$port" "$cluster" "$RAMP_DATA"
 
 log "ramp: threads=$RAMP_THREADS pipe=$RAMP_PIPELINE data=${RAMP_DATA}B ratio=$RAMP_RATIO time=${RAMP_TIME}s"
-log "(server pinned to $scores core(s) -> ~$((scores*100))% = fully saturated)"
+if [ "$here" = "1" ]; then log "(engine on $scores core(s): ~$((scores*100))% = fully busy; client: ~$((climit*100))%)"
+else warn "no engine on this box, so srvCPU% can't be read here: watch the server's CPU there"; fi
 printf '\n%-8s %-10s %-14s %-12s %-12s %s\n' conns totalconns ops/sec srvCPU% cliCPU% verdict
 printf -- '----------------------------------------------------------------------------\n'
 
@@ -50,8 +57,9 @@ for conns in $CONNS_LADDER; do
   verdict=""
   awk "BEGIN{exit !($gain < 5)}" && verdict="PLATEAU"
   # who is maxed near saturation?
-  awk "BEGIN{exit !($cavg > $scores*90)}" && verdict="$verdict client-bound?"
+  awk "BEGIN{exit !($cavg > $climit*90)}" && verdict="$verdict client-bound"
   awk "BEGIN{exit !($savg > $scores*90)}" && verdict="$verdict server-bound"
+  [ "$here" = "1" ] || savg="n/a"
 
   printf '%-8s %-10s %-14s %-12s %-12s %s\n' \
     "$conns" "$((RAMP_THREADS*conns))" "$(printf '%.0f' "$ops")" "$savg" "$cavg" "$verdict"
@@ -60,5 +68,5 @@ for conns in $CONNS_LADDER; do
 done
 rm -f "$RESULTS_DIR/_ramp.json"
 echo
-log "Read the plateau row: if it says 'server-bound' the number is trustworthy;"
-log "if 'client-bound', the client is the ceiling — give it more cores/a bigger box."
+log "Read the plateau row: 'server-bound' = the engine's own limit; 'client-bound' ="
+log "the client is the limit, so give it more threads or a bigger box; neither = look further."

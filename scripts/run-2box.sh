@@ -16,8 +16,11 @@
 # Optional env:
 #   REMOTE_DIR   harness path on the server (default: same as local ROOT)
 #   DRY_RUN=1    print the server/client commands instead of running them
+#   MAXMEMORY    sent to the server; Dragonfly won't start below 256 MB a thread,
+#                so the default 4gb is too small above 16 cores: use 32gb
 #   SHARD_IO_THREADS, plus the usual client-side workload knobs (REPS, MULTIKEY,
-#   TEST_TIME, KEY_MAX, RATIOS, DATA_SIZES, PIPELINES, CLIENT_CPUS)
+#   TEST_TIME, KEY_MAX, RATIOS, DATA_SIZES, PIPELINES, CLIENT_CPUS, CLIENT_THREADS,
+#   CLIENT_CONNS). The client defaults suit a laptop: raise them on a big box.
 #   SCALE / ENGINES  (sweep mode)
 #
 # Usage:
@@ -25,8 +28,11 @@
 #   SERVER_SSH=ec2-user@10.0.1.10 SERVER_PRIVATE_IP=10.0.1.10 SERVER_CPUS=0-23 \
 #     bash scripts/run-2box.sh dragonfly single 24
 #   # full core-scaling sweep (SERVER_CPUS derived per level as 0-(n-1)):
-#   SERVER_SSH=... SERVER_PRIVATE_IP=... SCALE="4 8 16 24 48" \
+#   SERVER_SSH=... SERVER_PRIVATE_IP=... SCALE="4 8 16 24 48" MAXMEMORY=32gb \
+#     CLIENT_CPUS=0-95 CLIENT_THREADS=48 CLIENT_CONNS=20 \
 #     REPS=3 MULTIKEY=1 bash scripts/run-2box.sh sweep
+# Checked before config.env is read, because that fills in a default.
+[ "${1:-}" = "sweep" ] || : "${SERVER_CPUS:?set SERVER_CPUS to the physical cores of the engine, e.g. 0-23}"
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 : "${SERVER_SSH:?set SERVER_SSH=user@server-ip}"
@@ -58,7 +64,7 @@ run_config() {
   local engine="$1" mode="$2" cores="$3" cpus="$4"
   local st="$cores" shards="$cores" port cl
   log "=== $engine/$mode @ ${cores} cores (cpus=$cpus) ==="
-  local mem="MAXMEMORY=${MAXMEMORY:-4gb}"   # forwarded to the server (DF needs >=256MB*threads)
+  local mem="MAXMEMORY=$MAXMEMORY"   # forwarded to the server (DF needs >=256MB*threads)
   if [ "$mode" = "single" ]; then
     port=6379; cl=0
     remote "HOST_NET=1 ANNOUNCE_IP=$SERVER_PRIVATE_IP SERVER_CPUS='$cpus' SERVER_THREADS=$st $mem bash scripts/up.sh $engine" \
@@ -68,7 +74,7 @@ run_config() {
     remote "HOST_NET=1 ANNOUNCE_IP=$SERVER_PRIVATE_IP SERVER_CPUS='$cpus' SHARDS=$shards SHARD_IO_THREADS=${SHARD_IO_THREADS:-1} $mem bash scripts/up-cluster.sh $engine $shards" \
       || { warn "server cluster up failed ($engine)"; return 1; }
   fi
-  local_bench "HOST_NET=1 SHARDS=$shards SERVER_THREADS=$st RUN_ID='$RUN_ID' RUN_NOTE='$RUN_NOTE' \
+  local_bench "HOST_NET=1 SERVER_CPUS='$cpus' SHARDS=$shards SERVER_THREADS=$st RUN_ID='$RUN_ID' RUN_NOTE='$RUN_NOTE' \
     bash '$HERE/bench.sh' $engine $mode $SERVER_PRIVATE_IP $port $cl" || warn "bench failed ($engine/$mode)"
   remote "bash scripts/down.sh" || warn "server down failed"
 }
@@ -93,7 +99,6 @@ if [ "${1:-}" = "sweep" ]; then
 else
   engine="${1:?usage: run-2box.sh <engine> <single|cluster> <cores>  |  run-2box.sh sweep}"
   mode="${2:?single|cluster}"; cores="${3:?cores}"
-  : "${SERVER_CPUS:?set SERVER_CPUS=engine physical cores}"
   : "${RUN_ID:=$(date +%Y%m%d-%H%M%S)}"; export RUN_ID
   : "${RUN_NOTE:=2box-${cores}c}"; export RUN_NOTE
   preflight

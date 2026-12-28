@@ -1,0 +1,24 @@
+bytes/key with the images pinned in config.env in December 2026, measured on a laptop (Docker, arm64).
+Redis 8.12.2, Valkey 9.2.2, Dragonfly 2.2.1, KeyDB 6.3.4. Command: bash scripts/memory.sh 1000000 100
+
+Loading 1000000 keys x 100B (one repeated letter) into each engine, then reading used_memory...
+
+engine          used_memory      bytes/key       keys
+---------------------------------------------------------
+dragonfly         147207200          146.1    1000000
+redis             167506304          165.3    1000000
+valkey            169331744          167.1    1000000
+keydb             203664440          200.3    1000000
+(bytes/key = (used_memory - empty_baseline) / distinct_keys)
+
+Command: RANDOM_DATA=1 bash scripts/memory.sh 1000000 100
+
+Loading 1000000 keys x 100B (random bytes) into each engine, then reading used_memory...
+
+engine          used_memory      bytes/key       keys
+---------------------------------------------------------
+dragonfly         163207200          162.1    1000000
+redis             167501696          165.3    1000000
+valkey            169328608          167.1    1000000
+keydb             203664440          200.3    1000000
+(bytes/key = (used_memory - empty_baseline) / distinct_keys)

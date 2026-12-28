@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Sweep cluster shard counts so we report the engine's BEST per-node layout,
-# not the first one we tried. This is the fairness fix that stops us
-# accidentally sandbagging Redis/Valkey with a bad shard count.
+# Sweep cluster shard counts, to see whether another one suits an engine better
+# than one shard per core. The published results do NOT come from this sweep: they
+# have one layout, one shard per core with one I/O thread each.
+# Engine and client share this box, so the client may be the limit: with too few
+# client threads, different shard counts can all give the same number.
 # Usage: shard-sweep.sh <redis|valkey>   (default redis)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -25,5 +27,5 @@ for s in $SHARD_LADDER; do
   bash "$HERE/down.sh" >/dev/null
 done
 
-log "sweep done. Best layout per workload:"
+log "sweep done. Fastest shard count per workload:"
 python3 "$ROOT/analysis/report_sweep.py" "$RUN_ID"

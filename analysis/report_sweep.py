@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Shard-sweep view: for a run_id, show ops/sec by shard count per workload,
-and pick the BEST shard count for each workload.
+and mark the fastest shard count for each workload.
 
     report_sweep.py [run_id]     # default: most recent
 """
@@ -34,4 +34,4 @@ for k in sorted(g):
             best_ops, best_s = ops, s
     print(f"| {k[0]}, {k[1]}B, p{k[2]} | " + " | ".join(cells) + f" | **{best_s} shards** |")
 
-print("\nUse the winning shard count as the fair per-node Redis/Valkey config in the writeup.")
+print("\nBefore you quote a best shard count, check that the client was not the limit (scripts/ramp.sh).")

@@ -16,10 +16,7 @@ results/dress-rehearsal.log
 results/*.json
 results/.cluster-entry
 
-# ── PRIVATE: third-party client dataset, shared in confidence ───────────
-# Do NOT publish until the upstream maintainer confirms it is fine to.
-# The explorer hides this chart automatically when the file is absent,
-# so the deployed/public explorer stays clean without code changes.
+# ── local-only data ─────────────────────────────────────────────────────
 results/runs-clientsweep.csv
 results/clientsweep-json/
 

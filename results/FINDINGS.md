@@ -1,7 +1,10 @@
 # Dragonfly vs Redis vs Valkey — AWS capture analysis
 
 c7i.metal-24xl (48 physical cores, Sapphire Rapids), client c7i.24xlarge, us-east-1.
-Rows: 350. Redis 8.2.8 / Valkey 8.1.9 / Dragonfly v1.40.1, io_uring, pipelined.
+Rows: 350. Redis 8.2.8 / Valkey 8.1.9 (epoll), Dragonfly v1.40.1 (io_uring). — = not measured.
+
+**The "ceiling" rows are too high.** Their clients only partly overlapped, so the sums overstate the
+cluster. See "Known limits" in the README. The other rows are not affected.
 
 ### SCALING — read-heavy pipelined  (SET:GET 1:10, 100B, pipeline 16) — Mops/s by cores
 | series | 4c | 8c | 16c | 24c | 48c |
@@ -26,9 +29,9 @@ Rows: 350. Redis 8.2.8 / Valkey 8.1.9 / Dragonfly v1.40.1, io_uring, pipelined.
 |---|---|---|---|---|---|
 | Dragonfly | 0.6 | 1.2 | 2.3 | 2.8 | 2.8 |
 | Redis (realistic) | 0.7 | 1.3 | 1.5 | 1.5 | 1.4 |
-| Redis (ceiling) | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| Redis (ceiling) | — | — | — | — | — |
 | Valkey (realistic) | 0.7 | 1.3 | 1.5 | 1.5 | 1.5 |
-| Valkey (ceiling) | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| Valkey (ceiling) | — | — | — | — | — |
 
 ### SCALING — read-heavy, 1KB values  (SET:GET 1:10, 1024B, pipeline 16) — Mops/s by cores
 | series | 4c | 8c | 16c | 24c | 48c |
@@ -42,14 +45,14 @@ Rows: 350. Redis 8.2.8 / Valkey 8.1.9 / Dragonfly v1.40.1, io_uring, pipelined.
 ### 48-CORE throughput per node (Mops/s) across workloads
 | workload | DF | Redis real | Redis ceil | Valkey real | Valkey ceil |
 |---|---|---|---|---|---|
-| 1:10, 100B, p1 | 2.8 | 1.4 | 0.0 | 1.5 | 0.0 |
+| 1:10, 100B, p1 | 2.8 | 1.4 | — | 1.5 | — |
 | 1:10, 100B, p16 | 15.5 | 4.6 | 40.6 | 4.5 | 40.2 |
-| 1:10, 1024B, p1 | 2.8 | 1.4 | 0.0 | 1.4 | 0.0 |
+| 1:10, 1024B, p1 | 2.8 | 1.4 | — | 1.4 | — |
 | 1:10, 1024B, p16 | 4.8 | 3.7 | 7.7 | 3.6 | 7.6 |
-| 1:1, 100B, p1 | 2.7 | 1.3 | 0.0 | 1.2 | 0.0 |
+| 1:1, 100B, p1 | 2.7 | 1.3 | — | 1.2 | — |
 | 1:1, 100B, p16 | 15.5 | 4.5 | 39.6 | 4.4 | 39.4 |
-| 1:1, 1024B, p1 | 2.8 | 1.2 | 0.0 | 1.2 | 0.0 |
-| 1:1, 1024B, p16 | 8.3 | 3.7 | 0.0 | 3.6 | 0.0 |
+| 1:1, 1024B, p1 | 2.8 | 1.2 | — | 1.2 | — |
+| 1:1, 1024B, p16 | 8.3 | 3.7 | — | 3.6 | — |
 
 ### LATENCY at 48 cores — read-heavy pipelined (ms)
 | series | p50 | p99 | p99.9 |
@@ -67,6 +70,6 @@ Rows: 350. Redis 8.2.8 / Valkey 8.1.9 / Dragonfly v1.40.1, io_uring, pipelined.
 ### HEADLINE NUMBERS (read-heavy pipelined, 48 cores)
 - Dragonfly: 15.5M | Redis realistic: 4.6M | Redis ceiling: 40.6M
 - Dragonfly vs realistic cluster: **3.4x**
-- Dragonfly as fraction of the raw ceiling: **38%** (for ~zero client effort)
-- Ceiling vs Dragonfly: 2.6x (only with optimal per-shard routing + huge client)
+- Dragonfly as fraction of the raw ceiling: **38%** (the ceiling is too high, so the real share is larger)
+- Ceiling vs Dragonfly: 2.6x (too high for the same reason; needs per-shard routing + a huge client)
 - Dragonfly overtakes the realistic cluster at ~16 cores

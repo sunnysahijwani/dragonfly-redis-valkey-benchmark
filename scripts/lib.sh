@@ -20,14 +20,14 @@ ensure_net() {
 }
 
 # RESP CLI from a transient redis-cli container. Bridge mode reaches engines by
-# container hostname; host mode by IP/127.0.0.1. (Valkey ships only valkey-cli,
-# so we never exec into the engine container itself.)
+# container hostname; host mode by IP/127.0.0.1. (Not every engine image carries
+# a redis-cli, so we never exec into the engine container itself.)
 rcli() {
   local host="$1" port="$2"; shift 2
   docker run --rm "${NET_RUN[@]}" "$IMG_REDIS" redis-cli -h "$host" -p "$port" "$@"
 }
 
-# Wait until <host:port> answers PING (RESP works for all 3 engines).
+# Wait until <host:port> answers PING (every engine here speaks RESP).
 wait_ready() {
   local host="$1" port="${2:-6379}" tries=60
   for _ in $(seq 1 $tries); do

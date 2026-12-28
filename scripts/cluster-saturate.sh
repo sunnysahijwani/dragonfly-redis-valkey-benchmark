@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Drive a Redis/Valkey CLUSTER to its TRUE per-node ceiling: one memtier process
-# per shard, connected DIRECTLY to that shard's port (non-cluster-mode) with a
-# {hash-tag} key-prefix whose slot that shard owns — so each shard gets a single
-# dedicated, fully-pipelined stream (exactly what a single Redis core can take).
-# This is what an optimal client-side-routing cluster client with enough client
-# resources achieves; memtier's single-process --cluster-mode cannot (routing
-# contention + connection fan-out leave shards ~15-35% idle).
-# RUN ON THE CLIENT against an already-up cluster. Appends a "cluster-sat" row.
+# Drive a Redis/Valkey CLUSTER towards its ceiling: one memtier process per shard,
+# connected DIRECTLY to that shard's port (no --cluster-mode), on keys with a
+# {hash-tag} whose slot that shard owns. A single memtier in --cluster-mode can't
+# get there: in checks before the September 2026 capture it left 48 shards 16-36% busy.
+# The sum is what a client that routes perfectly could reach. It is the cluster's own
+# limit only if the client's CPU and the network still have room: check both.
+# RUN ON THE CLIENT, with HOST_NET=1, against an already-up cluster. Appends a
+# "cluster-sat" row. key_max in that row is keys PER SHARD. The clients are not pinned
+# (client_cpus says "all"); set SERVER_CPUS to the server's cores, it only labels the row.
 # Usage: cluster-saturate.sh <engine> <entry_host> <entry_port> <num_shards>
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -17,6 +18,7 @@ RATIO="${RATIOS:-1:10}";   RATIO="${RATIO%% *}"
 PIPE="${PIPELINES:-16}";   PIPE="${PIPE%% *}"
 KPS="${SAT_KEYS:-100000}"; TSECS="${TEST_TIME:-15}"; PT="${SAT_T:-2}"; PC="${SAT_C:-15}"
 mkdir -p "$RESULTS_DIR"
+SATDIR=$(mktemp -d /tmp/sat.XXXXXX)   # new for each run, so a failed shard can't leave old JSON behind
 
 # Ask the cluster which port owns which slots, then find one hash-tag per shard
 # whose slot that port owns. Emits "<shard_port> <tag>" lines. Verified from the
@@ -61,24 +63,28 @@ done <<< "$MAP"
 while read -r sp tag; do docker wait "pop_$sp" >/dev/null 2>&1; docker rm -f "pop_$sp" >/dev/null 2>&1; done <<< "$MAP"
 log "populated $N shards"
 
-# bench each shard directly, in parallel
-while read -r sp tag; do
-  docker run -d --name "sat_$sp" --network host -v /tmp:/results "$IMG_MEMTIER" \
-    -s "$host" -p "$sp" --key-prefix "{$tag}:" \
-    -t "$PT" -c "$PC" --test-time="$TSECS" --pipeline="$PIPE" --ratio="$RATIO" -d "$DATA" \
-    --key-minimum=1 --key-maximum="$KPS" --key-pattern=R:R --distinct-client-seed \
-    --hide-histogram --json-out-file="/results/sat_$sp.json" >/dev/null 2>&1
-done <<< "$MAP"
-while read -r sp tag; do docker wait "sat_$sp" >/dev/null 2>&1; done <<< "$MAP"
+# bench each shard directly, in parallel. One container forks every memtier so
+# they start together. The September 2026 capture started a container per shard in a
+# loop, about 0.22 s apart by its own 1 KB rows. At 48 shards those clients all ran
+# together for only a third of their 15 s, so the sum overstated the cluster.
+docker run --rm -i --name sat_all --network host -v "$SATDIR:/results" --entrypoint bash "$IMG_MEMTIER" -c '
+  while read -r sp tag; do
+    memtier_benchmark "$@" -p "$sp" --key-prefix "{$tag}:" \
+      --json-out-file="/results/sat_$sp.json" </dev/null >/dev/null 2>&1 &
+  done; wait' sat \
+  -s "$host" -t "$PT" -c "$PC" --test-time="$TSECS" --pipeline="$PIPE" --ratio="$RATIO" -d "$DATA" \
+  --key-minimum=1 --key-maximum="$KPS" --key-pattern=R:R --distinct-client-seed \
+  --hide-histogram <<< "$MAP"
 log "bench done; aggregating $N shard results"
 
 PORTS=$(echo "$MAP" | awk '{print $1}' | tr '\n' ' ')
-python3 - $PORTS <<'PY'
+python3 - "$SATDIR" $PORTS <<'PY'
 import json,sys,statistics
-ports=sys.argv[1:]
-ops=hits=misses=kb=0.0; errs=0; p50=[];p99=[];p999=[]
+d,ports=sys.argv[1],sys.argv[2:]
+ops=hits=misses=kb=0.0; errs=0; p50=[];p99=[];p999=[]; start=[];end=[]
 for sp in ports:
-    T=json.load(open(f"/tmp/sat_{sp}.json"))["ALL STATS"]["Totals"]
+    S=json.load(open(f"{d}/sat_{sp}.json"))["ALL STATS"]; T=S["Totals"]
+    start.append(S["Runtime"]["Start time"]); end.append(S["Runtime"]["Finish time"])
     ops+=float(T.get("Ops/sec",0)); hits+=float(T.get("Hits/sec",0)); misses+=float(T.get("Misses/sec",0))
     kb+=float(T.get("KB/sec",0));   errs+=int(T.get("Connection Errors",0) or 0)
     pct=T.get("Percentile Latencies",{})
@@ -88,13 +94,16 @@ out={"ALL STATS":{"Totals":{"Ops/sec":round(ops,2),"Hits/sec":round(hits,2),"Mis
      "KB/sec":round(kb,2),"Connection Errors":errs,
      "Percentile Latencies":{"p50.00":round(statistics.median(p50),3) if p50 else "",
         "p99.00":round(max(p99),3) if p99 else "","p99.90":round(max(p999),3) if p999 else ""}}}}
-json.dump(out, open("/tmp/sat_combined.json","w"))
+json.dump(out, open(f"{d}/sat_combined.json","w"))
+overlap=(min(end)-max(start))/max(e-s for s,e in zip(start,end))
+print(f"clients ran together for {overlap:.0%} of the run")
+if overlap<0.95: sys.exit("[err] clients did not run together, so their rates don't add up: not recorded")
 PY
 
-python3 "$ROOT/analysis/record.py" /tmp/sat_combined.json \
+python3 "$ROOT/analysis/record.py" "$SATDIR/sat_combined.json" \
   run_id="$RUN_ID" note="$RUN_NOTE" engine="$engine" mode="cluster-sat" \
   shards="$N" server_threads="$N" shard_io_threads="${SHARD_IO_THREADS:-1}" \
-  cores_used="$N" server_cpus="$SERVER_CPUS" client_cpus="$CLIENT_CPUS" \
+  cores_used="$N" server_cpus="$SERVER_CPUS" client_cpus=all \
   client_threads="$((PT*N))" client_conns="$PC" \
   pipeline="$PIPE" ratio="$RATIO" data_bytes="$DATA" key_max="$KPS" \
   test_time="$TSECS" populate=1 rep="${REP:-1}"

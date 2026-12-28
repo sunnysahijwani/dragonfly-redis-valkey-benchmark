@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Drive memtier against a target; populate first so GETs hit; record every run
-# (with its full config) into results/runs.csv.
+# in results/runs.csv with its workload, client and core settings. Image versions,
+# maxmemory and HOST_NET are not in the row.
 # Standard workloads = GET/SET ratios. With MULTIKEY=1, ALSO run MGET/MSET
 # (single-node only — N distinct keys cross-slot on a cluster; that's the
 # operational story, see crossslot.sh).

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Full analysis of the AWS capture (results/runs-aws.csv) -> all the views the
-blog series needs. Read-only; prints markdown-ish tables."""
-import csv, statistics
+blog series needs. Read-only: prints markdown. results/FINDINGS.md is its output."""
+import csv, os, statistics
 from collections import defaultdict
 
-ROWS = [r for r in csv.DictReader(open("results/runs-aws.csv"))]
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROWS = [r for r in csv.DictReader(open(os.path.join(ROOT, "results", "runs-aws.csv")))]
 CORES = [4, 8, 16, 24, 48]
 SERIES = ["dragonfly-single", "redis-cluster", "redis-cluster-sat",
           "valkey-cluster", "valkey-cluster-sat"]
@@ -16,6 +17,10 @@ NICE = {"dragonfly-single": "Dragonfly", "redis-cluster": "Redis (realistic)",
 def med(vs):
     vs = [float(v) for v in vs if v not in ("", None)]
     return statistics.median(vs) if vs else 0.0
+
+
+def mops(vs):
+    return f"{med(vs)/1e6:.1f}" if vs else "—"   # — = not measured
 
 
 def sel(ratio, data, pipe):
@@ -36,12 +41,14 @@ def show_curve(title, ratio, data, pipe, metric="ops"):
     print("|" + "---|" * (len(CORES) + 1))
     for s in SERIES:
         d = by.get(s, {})
-        print(f"| {NICE[s]} | " + " | ".join(f"{med(d.get(c, [0]))/1e6:.1f}" for c in CORES) + " |")
+        print(f"| {NICE[s]} | " + " | ".join(mops(d.get(c)) for c in CORES) + " |")
 
 
 print("# Dragonfly vs Redis vs Valkey — AWS capture analysis")
 print(f"\nc7i.metal-24xl (48 physical cores, Sapphire Rapids), client c7i.24xlarge, us-east-1.")
-print(f"Rows: {len(ROWS)}. Redis 8.2.8 / Valkey 8.1.9 / Dragonfly v1.40.1, io_uring, pipelined.")
+print(f"Rows: {len(ROWS)}. Redis 8.2.8 / Valkey 8.1.9 (epoll), Dragonfly v1.40.1 (io_uring). — = not measured.")
+print("\n**The \"ceiling\" rows are too high.** Their clients only partly overlapped, so the sums overstate the"
+      "\ncluster. See \"Known limits\" in the README. The other rows are not affected.")
 
 # 1. Scaling curves
 show_curve("SCALING — read-heavy pipelined", "1:10", "100", "16")
@@ -57,10 +64,7 @@ for ratio in ["1:10", "1:1"]:
     for data in ["100", "1024"]:
         for pipe in ["1", "16"]:
             by = curve(sel(ratio, data, pipe))
-            def at48(s): return med(by.get(s, {}).get(48, [0])) / 1e6
-            print(f"| {ratio}, {data}B, p{pipe} | {at48('dragonfly-single'):.1f} | "
-                  f"{at48('redis-cluster'):.1f} | {at48('redis-cluster-sat'):.1f} | "
-                  f"{at48('valkey-cluster'):.1f} | {at48('valkey-cluster-sat'):.1f} |")
+            print(f"| {ratio}, {data}B, p{pipe} | " + " | ".join(mops(by.get(s, {}).get(48)) for s in SERIES) + " |")
 
 # 3. Latency at 48c, hero workload
 print("\n### LATENCY at 48 cores — read-heavy pipelined (ms)")
@@ -86,8 +90,8 @@ rr = med(by["redis-cluster"].get(48, [0]))
 rc = med(by["redis-cluster-sat"].get(48, [0]))
 print(f"- Dragonfly: {df/1e6:.1f}M | Redis realistic: {rr/1e6:.1f}M | Redis ceiling: {rc/1e6:.1f}M")
 print(f"- Dragonfly vs realistic cluster: **{df/rr:.1f}x**")
-print(f"- Dragonfly as fraction of the raw ceiling: **{df/rc*100:.0f}%** (for ~zero client effort)")
-print(f"- Ceiling vs Dragonfly: {rc/df:.1f}x (only with optimal per-shard routing + huge client)")
+print(f"- Dragonfly as fraction of the raw ceiling: **{df/rc*100:.0f}%** (the ceiling is too high, so the real share is larger)")
+print(f"- Ceiling vs Dragonfly: {rc/df:.1f}x (too high for the same reason; needs per-shard routing + a huge client)")
 # crossover: where DF overtakes realistic cluster
 for c in CORES:
     if med(by["dragonfly-single"].get(c, [0])) > med(by["redis-cluster"].get(c, [0])):

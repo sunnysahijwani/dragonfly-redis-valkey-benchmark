@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Append ONE self-describing run to results/runs.csv.
+"""Append ONE run to results/runs.csv.
 
 Usage:
     record.py <memtier_json> key=value key=value ...
 
-Metadata (the knobs) comes from key=value args so every result carries the
-exact config it was produced under. Metrics come from the memtier JSON.
+Metadata comes from key=value args: the row says what the caller passed, nothing is
+checked against the server. Image versions, maxmemory and HOST_NET are not recorded.
+Metrics come from the memtier JSON.
 hit_rate proves GETs actually hit; ops_per_core is the secondary efficiency view.
 """
 import csv, json, os, sys

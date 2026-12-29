@@ -3,8 +3,9 @@
 c7i.metal-24xl (48 physical cores, Sapphire Rapids), client c7i.24xlarge, us-east-1.
 Rows: 350. Redis 8.2.8 / Valkey 8.1.9 (epoll), Dragonfly v1.40.1 (io_uring). — = not measured.
 
-**The "ceiling" rows are too high.** Their clients only partly overlapped, so the sums overstate the
-cluster. See "Known limits" in the README. The other rows are not affected.
+**The "ceiling" rows were added up wrongly:** their clients only partly overlapped. At 48 shards they are 11 to
+12% too high with 100 B and 56 to 57% with 1 KB, and with 1 KB also at 16 and 24 shards (12 to 23%). See
+"Correction" and "Known limits" in the README. The other rows are not affected.
 
 ### SCALING — read-heavy pipelined  (SET:GET 1:10, 100B, pipeline 16) — Mops/s by cores
 | series | 4c | 8c | 16c | 24c | 48c |
@@ -70,6 +71,6 @@ cluster. See "Known limits" in the README. The other rows are not affected.
 ### HEADLINE NUMBERS (read-heavy pipelined, 48 cores)
 - Dragonfly: 15.5M | Redis realistic: 4.6M | Redis ceiling: 40.6M
 - Dragonfly vs realistic cluster: **3.4x**
-- Dragonfly as fraction of the raw ceiling: **38%** (the ceiling is too high, so the real share is larger)
-- Ceiling vs Dragonfly: 2.6x (too high for the same reason; needs per-shard routing + a huge client)
+- Dragonfly as fraction of the raw ceiling: **38%** (of a ceiling that was measured wrongly, see above)
+- Ceiling vs Dragonfly: 2.6x (from the same wrong number; needs per-shard routing + a huge client)
 - Dragonfly overtakes the realistic cluster at ~16 cores

@@ -2,7 +2,7 @@
 # Drive a Redis/Valkey CLUSTER towards its ceiling: one memtier process per shard,
 # connected DIRECTLY to that shard's port (no --cluster-mode), on keys with a
 # {hash-tag} whose slot that shard owns. A single memtier in --cluster-mode can't
-# get there: in checks before the September 2026 capture it left 48 shards 16-36% busy.
+# get there: in the December 2026 capture it left 48 shards 18 to 31% busy.
 # The sum is what a client that routes perfectly could reach. It is the cluster's own
 # limit only if the client's CPU and the network still have room: check both.
 # RUN ON THE CLIENT, with HOST_NET=1, against an already-up cluster. Appends a
@@ -65,7 +65,7 @@ log "populated $N shards"
 
 # bench each shard directly, in parallel. One container forks every memtier so
 # they start together. The September 2026 capture started a container per shard in a
-# loop, about 0.22 s apart by its own 1 KB rows. At 48 shards those clients all ran
+# loop, about 0.2 s apart. At 48 shards those clients all ran
 # together for only a third of their 15 s, so the sum overstated the cluster.
 docker run --rm -i --name sat_all --network host -v "$SATDIR:/results" --entrypoint bash "$IMG_MEMTIER" -c '
   while read -r sp tag; do
@@ -77,28 +77,7 @@ docker run --rm -i --name sat_all --network host -v "$SATDIR:/results" --entrypo
   --hide-histogram <<< "$MAP"
 log "bench done; aggregating $N shard results"
 
-PORTS=$(echo "$MAP" | awk '{print $1}' | tr '\n' ' ')
-python3 - "$SATDIR" $PORTS <<'PY'
-import json,sys,statistics
-d,ports=sys.argv[1],sys.argv[2:]
-ops=hits=misses=kb=0.0; errs=0; p50=[];p99=[];p999=[]; start=[];end=[]
-for sp in ports:
-    S=json.load(open(f"{d}/sat_{sp}.json"))["ALL STATS"]; T=S["Totals"]
-    start.append(S["Runtime"]["Start time"]); end.append(S["Runtime"]["Finish time"])
-    ops+=float(T.get("Ops/sec",0)); hits+=float(T.get("Hits/sec",0)); misses+=float(T.get("Misses/sec",0))
-    kb+=float(T.get("KB/sec",0));   errs+=int(T.get("Connection Errors",0) or 0)
-    pct=T.get("Percentile Latencies",{})
-    if pct:
-        p50.append(float(pct.get("p50.00",0))); p99.append(float(pct.get("p99.00",0))); p999.append(float(pct.get("p99.90",0)))
-out={"ALL STATS":{"Totals":{"Ops/sec":round(ops,2),"Hits/sec":round(hits,2),"Misses/sec":round(misses,2),
-     "KB/sec":round(kb,2),"Connection Errors":errs,
-     "Percentile Latencies":{"p50.00":round(statistics.median(p50),3) if p50 else "",
-        "p99.00":round(max(p99),3) if p99 else "","p99.90":round(max(p999),3) if p999 else ""}}}}
-json.dump(out, open(f"{d}/sat_combined.json","w"))
-overlap=(min(end)-max(start))/max(e-s for s,e in zip(start,end))
-print(f"clients ran together for {overlap:.0%} of the run")
-if overlap<0.95: sys.exit("[err] clients did not run together, so their rates don't add up: not recorded")
-PY
+python3 "$ROOT/analysis/combine.py" "$SATDIR" "$N"
 
 python3 "$ROOT/analysis/record.py" "$SATDIR/sat_combined.json" \
   run_id="$RUN_ID" note="$RUN_NOTE" engine="$engine" mode="cluster-sat" \

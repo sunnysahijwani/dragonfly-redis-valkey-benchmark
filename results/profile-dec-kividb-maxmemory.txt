@@ -1,0 +1,239 @@
+# Where KiviDB 1.3.0 spends its CPU time on 48 cores, with --maxmemory 32gb and with --maxmemory 0.
+# 28 December 2026, after the runs in runs-dec-aws-maxmemory.csv, on the same two machines and with the same load
+# (48 clients, 100 B, 10 reads per write, pipeline 16). perf ran on the server while the clients were sending:
+#   perf record -F 299 -C 0-47, 4 seconds      -> the share of CPU time by function
+#   perf c2c record -C 0-47, 2 seconds         -> the loads that found their cache line modified by another core
+# perf slows the server down a little, so these two runs are not in any table of results.
+# With the limit, check_memory_limit and memory_use::reckon_in_flight_over_cap take 16.4% together. Without it neither
+# is among the 22 functions listed. And with it, 48 of the contended cache lines lie 128 bytes apart (0x...6c00 to
+# 0x...8380): the threads' counters, which the check adds up.
+
+perf version 6.18.65-135.196.amzn2023.x86_64
+[ perf record: Captured and wrote 48.301 MB /tmp/c2c-1.3.0-32gb.data (565968 samples) ]
+=== KiviDB 1.3.0, limit 32gb: share of CPU time by function
+    12.91%  [.] kividb::commands::handler::check_memory_limit                                                                                                                                           -      -
+    11.57%  [.] hashbrown::raw::RawTable<T,A>::find                                                                                                                                                     -      -
+     6.60%  [.] kividb::commands::handler::run_command                                                                                                                                                  -      -
+     6.60%  [.] kividb::resp::parse::parse_multibulk                                                                                                                                                    -      -
+     5.93%  [.] kividb::commands::strings::handle                                                                                                                                                       -      -
+     5.75%  [.] 0x000000000017b81e                                                                                                                                                                      -      -
+     4.68%  [.] kividb::commands::handler::execute_command                                                                                                                                              -      -
+     4.39%  [.] kividb::server_uring::handle_client::{{closure}}                                                                                                                                        -      -
+     3.47%  [.] kividb::memory_use::reckon_in_flight_over_cap                                                                                                                                           -      -
+     1.50%  [.] kividb::resp::write::resp_bulk                                                                                                                                                          -      -
+     1.45%  [.] 0x0000000000000c19                                                                                                                                                                      -      -
+     1.40%  [k] _raw_spin_lock                                                                                                                                                                          -      -
+     1.20%  [k] tcp_sendmsg_locked                                                                                                                                                                      -      -
+     1.18%  [.] kividb::commands::handler::dispatch_command_handlers                                                                                                                                    -      -
+     1.03%  [.] kividb::cmdstats::record                                                                                                                                                                -      -
+     0.94%  [k] __nf_conntrack_find_get                                                                                                                                                                 -      -
+     0.93%  [.] kividb::store::shard_map::ShardMap::set_str_expiring                                                                                                                                    -      -
+     0.89%  [.] cfree                                                                                                                                                                                   -      -
+     0.87%  [k] _copy_to_iter                                                                                                                                                                           -      -
+     0.83%  [.] malloc                                                                                                                                                                                  -      -
+     0.77%  [.] kividb::resp::write::resp_simple                                                                                                                                                        -      -
+     0.76%  [k] ena_start_xmit                                                                                                                                                                          -      -
+=== KiviDB 1.3.0, limit 32gb: loads that hit a line another core had just written
+  Load Operations                   :     174880
+  Load Fill Buffer Hit              :      31456
+  Load Local HITM                   :       6057
+  Load Remote HITM                  :          0
+  Load LLC Misses                   :        554
+  LLC Misses to Local DRAM          :      100.0%
+  LLC Misses to Remote DRAM         :        0.0%
+  LLC Misses to Remote cache (HIT)  :        0.0%
+  LLC Misses to Remote cache (HITM) :        0.0%
+  Fill Buffer Hits on shared lines  :       8192
+  Cachelines sort on                : Total HITMs
+=== KiviDB 1.3.0, limit 32gb: which variables those loads read
+    17.10%         46403  [.] 0000000000000000                              [.] kividb::server_uring::handle_client::{{closure}}
+    10.64%         28863  [.] 0000000000000000                              [.] kividb::resp::write::resp_bulk
+     6.13%         16642  [.] 0000000000000000                              [.] 0x000000000017b81e
+     6.06%         16445  [.] 0000000000000000                              [.] alloc::raw_vec::RawVecInner<A>::try_allocate_in
+     5.22%         14152  [.] 0000000000000000                              [.] kividb::resp::parse::parse_multibulk
+     4.11%         11148  [.] 0000000000000000                              [.] memchr::arch::x86_64::avx2::memchr::One::find_raw_avx2
+     3.53%            25  [.] 0x000055dd75c16c20                            [.] kividb::server_uring::handle_client::{{closure}}
+     3.18%          8623  [.] 0000000000000000                              [.] memchr::arch::x86_64::avx2::memchr::One::find_raw
+     2.77%          7511  [.] 0000000000000000                              [.] malloc
+     2.35%          6365  [.] 0000000000000000                              [.] kividb::commands::strings::handle
+     1.99%            10  [.] 0x000055dd75c16a18                            [.] kividb::commands::handler::check_memory_limit
+     1.38%            11  [.] 0x000055dd75c16ce1                            [.] kividb::commands::handler::run_command
+     1.35%             4  [.] 0x000055dd75c16a00                            [.] kividb::commands::handler::check_memory_limit
+     0.78%          2123  [.] 0000000000000000                              [.] tokio_uring::net::tcp::stream::TcpStream::read::{{closure}}
+     0.76%          2059  [k] 0000000000000000                              [k] __alloc_skb
+     0.73%          1993  [.] 0000000000000000                              [.] kividb::resp::write::resp_simple
+=== KiviDB 1.3.0, limit 32gb: the most contended cache lines
+           Shared Data Cache Line Table
+=================================================
+#
+#        ----------- Cacheline ----------      Tot  ------- Load Hitm -------    Total    Total    Total  --------- Stores --------  ----- Core Load Hit -----  - LLC Load Hit --  - RMT Load Hit --  --- Load Dram ----
+# Index             Address  Node  PA cnt     Hitm    Total  LclHitm  RmtHitm  records    Loads   Stores    L1Hit   L1Miss      N/A       FB       L1       L2    LclHit  LclHitm    RmtHit  RmtHitm       Lcl       Rmt
+# .....  ..................  ....  ......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  ........  .......  ........  .......  ........  ........
+#
+      0      0x55dd75c16a00     0    2849    1.50%       91       91        0     3973     3973       13        0        0        0     2643        0        0      1239       91         0        0         0         0
+      1      0x55dd75c07980     0      97    0.74%       45       45        0      201      187       26       14        0        0       25       18        0        99       45         0        0         0         0
+      2      0x55dd75c07180     0      86    0.73%       44       44        0      194      175       31       19        0        0       26       23        0        82       44         0        0         0         0
+      3      0x55dd75c07900     0      89    0.73%       44       44        0      208      202       17        6        0        0       14       23        0       121       44         0        0         0         0
+      4      0x55dd75c06d80     0     103    0.71%       43       43        0      221      211       23       10        0        0       24       31        0       113       43         0        0         0         0
+      5      0x55dd75c07200     0      85    0.64%       39       39        0      191      178       24       13        0        0       32       21        0        86       39         0        0         0         0
+      6      0x55dd75c07880     0      81    0.64%       39       39        0      211      195       31       16        0        0       21       21        0       114       39         0        0         0         0
+      7      0x55dd75c07c00     0      89    0.64%       39       39        0      210      196       24       14        0        0       22       28        0       107       39         0        0         0         0
+      8      0x55dd75c07380     0      86    0.63%       38       38        0      205      194       25       11        0        0       32       30        0        94       38         0        0         0         0
+      9      0x55dd75c07e00     0      85    0.63%       38       38        0      206      195       25       11        0        0       25       25        0       107       38         0        0         0         0
+     10      0x55dd75c07600     0      69    0.61%       37       37        0      169      156       26       13        0        0       25       28        0        66       37         0        0         0         0
+     11      0x55dd75c07700     0      75    0.61%       37       37        0      213      197       25       16        0        0       23       21        0       116       37         0        0         0         0
+     12      0x55dd75c06c80     0      81    0.59%       36       36        0      186      174       21       12        0        0       14       17        1       106       36         0        0         0         0
+     13      0x55dd75c07000     0      85    0.59%       36       36        0      172      164       22        8        0        0       11       17        2        98       36         0        0         0         0
+     14      0x55dd75c07300     0      66    0.59%       36       36        0      189      173       30       16        0        0       28       23        0        86       36         0        0         0         0
+     15      0x55dd75c07280     0      83    0.58%       35       35        0      193      176       28       17        0        0       28       28        0        85       35         0        0         0         0
+     16      0x55dd75c07480     0      81    0.58%       35       35        0      189      172       26       17        0        0       26       21        0        90       35         0        0         0         0
+     17      0x55dd75c06c00     0      69    0.56%       34       34        0      205      189       24       16        0        0       17       29        0       109       34         0        0         0         0
+     18      0x55dd75c07780     0      74    0.56%       34       34        0      199      176       34       23        0        0       21       30        0        91       34         0        0         0         0
+     19      0x55dd75c07d00     0      90    0.56%       34       34        0      202      189       23       13        0        0       31       29        0        95       34         0        0         0         0
+     20      0x55dd75c07580     0      83    0.54%       33       33        0      207      194       28       13        0        0       30       31        0       100       33         0        0         0         0
+     21      0x55dd75c07b00     0      68    0.54%       33       33        0      187      172       31       15        0        0       24       23        0        92       33         0        0         0         0
+     22      0x55dd75c07d80     0      95    0.54%       33       33        0      213      201       28       12        0        0       37       29        0       102       33         0        0         0         0
+     23      0x55dd75c07800     0      66    0.53%       32       32        0      210      195       28       15        0        0       19       37        0       107       32         0        0         0         0
+     24      0x55dd75c07b80     0      61    0.53%       32       32        0      144      125       23       19        0        0       16       13        0        64       32         0        0         0         0
+     25      0x55dd75c06e80     0      88    0.51%       31       31        0      194      176       33       18        0        0       33       34        1        77       31         0        0         0         0
+     26      0x55dd75c08000     0      70    0.50%       30       30        0      203      183       32       20        0        0       18       35        0       100       30         0        0         0         0
+     27      0x55dd75c06f00     0      72    0.48%       29       29        0      189      180       21        9        0        0       29       25        1        96       29         0        0         0         0
+     28      0x55dd75c07100     0      57    0.48%       29       29        0      170      158       26       12        0        0       21       24        2        82       29         0        0         0         0
+     29      0x55dd75c08280     0      76    0.48%       29       29        0      175      167       22        8        0        0       20       40        0        78       29         0        0         0         0
+     30      0x55dd75c07500     0      66    0.46%       28       28        0      174      168       19        6        0        0       21       21        0        98       28         0        0         0         0
+     31      0x55dd75c07680     0      77    0.46%       28       28        0      192      179       24       13        0        0       27       39        1        84       28         0        0         0         0
+     32      0x55dd75c07a00     0      62    0.46%       28       28        0      169      154       32       15        0        0       17       21        0        88       28         0        0         0         0
+     33      0x55dd75c07a80     0      62    0.46%       28       28        0      151      143       14        8        0        0       20       17        0        78       28         0        0         0         0
+     34      0x55dd75c06e00     0      79    0.45%       27       27        0      198      179       29       19        0        0       19       30        2       101       27         0        0         0         0
+     35      0x55dd75c07400     0      46    0.43%       26       26        0      123      115       19        8        0        0       20       12        0        57       26         0        0         0         0
+     36      0x55dd75c07e80     0      70    0.43%       26       26        0      172      165       19        7        0        0       20       29        0        90       26         0        0         0         0
+     37      0x55dd75c07c80     0      87    0.41%       25       25        0      194      183       24       11        0        0       30       26        0       102       25         0        0         0         0
+     38      0x55dd75c06f80     0      63    0.40%       24       24        0      169      164       15        5        0        0       15       34        3        88       24         0        0         0         0
+     39      0x55dd75c07080     0      57    0.40%       24       24        0      165      155       28       10        0        0       11       22        0        98       24         0        0         0         0
+     40      0x55dd75c07f00     0      60    0.40%       24       24        0      179      161       32       18        0        0       19       32        0        86       24         0        0         0         0
+     41      0x55dd75c06d00     0      63    0.36%       22       22        0      153      141       17       12        0        0       11       17        1        90       22         0        0         0         0
+     42      0x55dd75c08300     0      84    0.36%       22       22        0      200      184       31       16        0        0       25       35        0       102       22         0        0         0         0
+     43      0x55dd75c07f80     0      85    0.35%       21       21        0      201      184       26       17        0        0       22       30        0       111       21         0        0         0         0
+     44      0x55dd75c08080     0      62    0.35%       21       21        0      144      135       19        9        0        0       14       20        0        80       21         0        0         0         0
+     45      0x55dd75c08100     0      57    0.35%       21       21        0      157      155       17        2        0        0       15       29        0        90       21         0        0         0         0
+     46      0x55dd75c08380     0      51    0.31%       19       19        0      120      111       17        9        0        0       10       19        0        63       19         0        0         0         0
+     47      0x55dd75c08200     0      66    0.30%       18       18        0      172      155       28       17        0        0       13       26        0        98       18         0        0         0         0
+     48      0x55dd75c16cc0     0     523    0.30%       18       18        0     1502     1502        0        0        0        0      877        0        0       607       18         0        0         0         0
+     49      0x55dd75c08180     0      64    0.28%       17       17        0      179      167       25       12        0        0       24       23        0       103       17         0        0         0         0
+     50      0x55dd75c16c00     0     132    0.28%       17       17        0      241      207       38       34        0        0      155       35        0         0       17         0        0         0         0
+     51  0xff34da9545f83cc0     0      26    0.21%       13       13        0       34       31        3        3        0        0       17        0        0         1       13         0        0         0         0
+     52      0x55dd75c16a40     0      13    0.18%       11       11        0      317      317        0        0        0        0        5        3        1       297       11         0        0         0         0
+[ perf record: Captured and wrote 47.186 MB /tmp/c2c-1.3.0-0.data (552707 samples) ]
+=== KiviDB 1.3.0, limit 0: share of CPU time by function
+    14.09%  [.] hashbrown::raw::RawTable<T,A>::find                                                                                                                                                     -      -
+    12.40%  [.] kividb::commands::strings::handle                                                                                                                                                       -      -
+     4.42%  [.] kividb::server_uring::handle_client::{{closure}}                                                                                                                                        -      -
+     4.38%  [.] kividb::commands::handler::run_command                                                                                                                                                  -      -
+     1.99%  [.] 0x0000000000000c19                                                                                                                                                                      -      -
+     1.87%  [k] intel_idle                                                                                                                                                                              -      -
+     1.85%  [k] _raw_spin_lock                                                                                                                                                                          -      -
+     1.74%  [.] kividb::commands::handler::execute_command                                                                                                                                              -      -
+     1.68%  [.] kividb::resp::parse::parse_multibulk                                                                                                                                                    -      -
+     1.57%  [.] kividb::store::shard_map::ShardMap::set_str_expiring                                                                                                                                    -      -
+     1.35%  [.] kividb::cmdstats::record                                                                                                                                                                -      -
+     1.30%  [.] 0x000000000017b7c9                                                                                                                                                                      -      -
+     1.30%  [k] tcp_sendmsg_locked                                                                                                                                                                      -      -
+     1.30%  [.] kividb::commands::handler::dispatch_command_handlers                                                                                                                                    -      -
+     1.10%  [k] ena_start_xmit                                                                                                                                                                          -      -
+     1.10%  [.] cfree                                                                                                                                                                                   -      -
+     1.09%  [k] _copy_to_iter                                                                                                                                                                           -      -
+     1.06%  [k] __nf_conntrack_find_get                                                                                                                                                                 -      -
+     0.91%  [k] _raw_spin_lock_irqsave                                                                                                                                                                  -      -
+     0.74%  [.] kividb::write_order::lock_key_shared                                                                                                                                                    -      -
+     0.65%  [k] tcp_recvmsg_locked                                                                                                                                                                      -      -
+     0.63%  [k] skb_clone                                                                                                                                                                               -      -
+=== KiviDB 1.3.0, limit 0: loads that hit a line another core had just written
+  Load Operations                   :     168826
+  Load Fill Buffer Hit              :      31966
+  Load Local HITM                   :       5757
+  Load Remote HITM                  :          0
+  Load LLC Misses                   :        592
+  LLC Misses to Local DRAM          :      100.0%
+  LLC Misses to Remote DRAM         :        0.0%
+  LLC Misses to Remote cache (HIT)  :        0.0%
+  LLC Misses to Remote cache (HITM) :        0.0%
+  Fill Buffer Hits on shared lines  :       5777
+  Cachelines sort on                : Total HITMs
+=== KiviDB 1.3.0, limit 0: which variables those loads read
+    16.14%         37971  [.] 0000000000000000    [.] memchr::arch::x86_64::avx2::memchr::One::find_raw
+     9.79%         23020  [.] 0000000000000000    [.] kividb::resp::parse::parse_multibulk
+     8.80%            59  [.] 0x000056006fe77c20  [.] kividb::server_uring::handle_client::{{closure}}
+     8.05%         18931  [.] 0000000000000000    [.] kividb::server_uring::handle_client::{{closure}}
+     7.42%         17450  [.] 0000000000000000    [.] kividb::resp::write::resp_bulk
+     6.91%         16260  [.] 0000000000000000    [.] kividb::commands::strings::handle
+     6.54%         15390  [.] 0000000000000000    [.] alloc::raw_vec::RawVecInner<A>::try_allocate_in
+     4.80%         11289  [.] 0000000000000000    [.] malloc
+     1.79%          4211  [.] 0000000000000000    [.] 0x000000000017b7c9
+     1.64%          3868  [.] 0000000000000000    [.] memchr::arch::x86_64::memchr::memchr_raw::find_avx2
+     1.37%          3213  [.] 0000000000000000    [.] kividb::resp::parse::Progress::next_resp_request
+     1.32%          3094  [.] 0000000000000000    [.] tokio_uring::net::tcp::stream::TcpStream::read::{{closure}}
+     1.18%          2783  [.] 0000000000000000    [.] memchr::arch::x86_64::avx2::memchr::One::find_raw_avx2
+     0.84%          1983  [.] 0000000000000000    [.] <tokio::runtime::io::scheduled_io::Readiness as core::future::future::Future>::poll
+     0.79%          1861  [.] 0000000000000000    [.] tokio::runtime::task::raw::poll
+     0.78%          1838  [k] 0000000000000000    [k] __alloc_skb
+=== KiviDB 1.3.0, limit 0: the most contended cache lines
+           Shared Data Cache Line Table
+=================================================
+#
+#        ----------- Cacheline ----------      Tot  ------- Load Hitm -------    Total    Total    Total  --------- Stores --------  ----- Core Load Hit -----  - LLC Load Hit --  - RMT Load Hit --  --- Load Dram ----
+# Index             Address  Node  PA cnt     Hitm    Total  LclHitm  RmtHitm  records    Loads   Stores    L1Hit   L1Miss      N/A       FB       L1       L2    LclHit  LclHitm    RmtHit  RmtHitm       Lcl       Rmt
+# .....  ..................  ....  ......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  ........  .......  ........  .......  ........  ........
+#
+      0      0x56006fe63140     0     404    1.30%       75       75        0      557      506       54       51        0        0      290      129        0        12       75         0        0         0         0
+      1      0x7f0b1c007600     0      53    0.28%       16       16        0       73       66        7        7        0        0       32       18        0         0       16         0        0         0         0
+      2  0xff34da9545f86cc0     0      26    0.26%       15       15        0       37       34        3        3        0        0       19        0        0         0       15         0        0         0         0
+      3      0x7f0b1c007680     0      40    0.19%       11       11        0       49       47        2        2        0        0       11        9        0        16       11         0        0         0         0
+      4  0xff34da9545f80cc0     0      16    0.17%       10       10        0       28       27        1        1        0        0       17        0        0         0       10         0        0         0         0
+      5  0xff34da9545f818c0     0      29    0.17%       10       10        0       40       35        5        5        0        0       25        0        0         0       10         0        0         0         0
+      6  0xff34da9545f83cc0     0      30    0.17%       10       10        0       38       35        3        3        0        0       25        0        0         0       10         0        0         0         0
+      7  0xff34da9545f850c0     0      21    0.17%       10       10        0       38       33        5        5        0        0       23        0        0         0       10         0        0         0         0
+      8  0xff34da9545f87cc0     0      24    0.17%       10       10        0       31       27        4        4        0        0       17        0        0         0       10         0        0         0         0
+      9  0xff4b22df4268b640   N/A       0    0.17%       10       10        0       68       63        5        5        0        0       52        1        0         0       10         0        0         0         0
+     10  0xff4b22df4268a440   N/A       0    0.16%        9        9        0       70       65        5        5        0        0       56        0        0         0        9         0        0         0         0
+     11      0x7f0b1c0076c0     0      36    0.16%        9        9        0       51       49        2        2        0        0       18       19        0         3        9         0        0         0         0
+     12  0xff34da9529101400     0       4    0.14%        8        8        0       10        8        2        2        0        0        0        0        0         0        8         0        0         0         0
+     13  0xff34da9545f84cc0     0      20    0.14%        8        8        0       30       24        6        6        0        0       15        0        0         1        8         0        0         0         0
+     14  0xff34da9526f98000     0      16    0.12%        7        7        0       18       14        4        4        0        0        2        5        0         0        7         0        0         0         0
+     15  0xff34da9529100f00     0       3    0.12%        7        7        0       10        7        3        3        0        0        0        0        0         0        7         0        0         0         0
+     16  0xff34da9529101dc0     0       8    0.12%        7        7        0       15       13        2        2        0        0        6        0        0         0        7         0        0         0         0
+     17  0xff34da9529102040     0       5    0.12%        7        7        0       12       10        2        2        0        0        3        0        0         0        7         0        0         0         0
+     18  0xff34da9529102540     0       5    0.12%        7        7        0       13       11        2        2        0        0        3        0        0         1        7         0        0         0         0
+     19  0xff34da9545f81880     0      27    0.12%        7        7        0       40       37        3        3        0        0       26        4        0         0        7         0        0         0         0
+     20  0xff34da9545f81cc0     0      23    0.12%        7        7        0       32       32        0        0        0        0       22        0        0         3        7         0        0         0         0
+     21  0xff34da9545f85880     0      26    0.12%        7        7        0       37       28        9        9        0        0       19        2        0         0        7         0        0         0         0
+     22  0xff34da9545f858c0     0      25    0.12%        7        7        0       35       34        1        1        0        0       26        0        0         1        7         0        0         0         0
+     23  0xff34da9545f86880     0      27    0.12%        7        7        0       42       36        6        6        0        0       23        6        0         0        7         0        0         0         0
+     24  0xff34da9545f868c0     0      12    0.12%        7        7        0       25       23        2        2        0        0       16        0        0         0        7         0        0         0         0
+     25  0xff4b22df4268a140   N/A       0    0.12%        7        7        0       60       50       10       10        0        0       41        2        0         0        7         0        0         0         0
+     26  0xff4b22df4268a180   N/A       0    0.12%        7        7        0       16       16        1        0        0        0        7        0        0         2        7         0        0         0         0
+     27  0xff4b22df4268a480   N/A       0    0.12%        7        7        0       16       15        1        1        0        0        7        0        0         1        7         0        0         0         0
+     28  0xff4b22df4268a900   N/A       0    0.12%        7        7        0       16       15        1        1        0        0        8        0        0         0        7         0        0         0         0
+     29  0xff4b22df4268aa40   N/A       0    0.12%        7        7        0       79       70        9        9        0        0       62        1        0         0        7         0        0         0         0
+     30  0xff4b22df4268ad80   N/A       0    0.12%        7        7        0       19       16        3        3        0        0        9        0        0         0        7         0        0         0         0
+     31  0xff4b22df4268aec0   N/A       0    0.12%        7        7        0       72       60       12       12        0        0       52        1        0         0        7         0        0         0         0
+     32  0xffffffffb207b600     0       1    0.12%        7        7        0        7        7        0        0        0        0        0        0        0         0        7         0        0         0         0
+     33      0x56009f1f1580     0       1    0.12%        7        7        0       16       13        3        3        0        0        3        3        0         0        7         0        0         0         0
+     34      0x56009f1f9c40     0       1    0.12%        7        7        0       19       17        2        2        0        0        6        4        0         0        7         0        0         0         0
+     35      0x56009f205040     0       1    0.12%        7        7        0       19       19        0        0        0        0        8        4        0         0        7         0        0         0         0
+     36      0x56009f220080     0       1    0.12%        7        7        0       14       14        0        0        0        0        5        2        0         0        7         0        0         0         0
+     37  0xff34da9502c8b100     0       8    0.10%        6        6        0       13       10        3        3        0        0        2        2        0         0        6         0        0         0         0
+     38  0xff34da9529101140     0       8    0.10%        6        6        0       14       12        2        2        0        0        6        0        0         0        6         0        0         0         0
+     39  0xff34da9529101b80     0       5    0.10%        6        6        0        8        7        1        1        0        0        0        1        0         0        6         0        0         0         0
+     40  0xff34da9529102080     0       1    0.10%        6        6        0        7        6        1        1        0        0        0        0        0         0        6         0        0         0         0
+     41  0xff34da9545f830c0     0      17    0.10%        6        6        0       28       27        2        1        0        0       21        0        0         0        6         0        0         0         0
+     42  0xff34da9545f83c80     0      27    0.10%        6        6        0       35       27       10        8        0        0       18        2        0         1        6         0        0         0         0
+     43  0xff34da9545f854c0     0      17    0.10%        6        6        0       26       25        1        1        0        0       18        0        0         1        6         0        0         0         0
+     44  0xff34da95edad8000     0       6    0.10%        6        6        0        8        7        1        1        0        0        1        0        0         0        6         0        0         0         0
+     45  0xff34da96e3be3ec0     0       1    0.10%        6        6        0       11       11        0        0        0        0        4        1        0         0        6         0        0         0         0
+     46  0xff4b22df4268a300   N/A       0    0.10%        6        6        0       13       11        2        2        0        0        4        0        0         1        6         0        0         0         0
+     47  0xff4b22df4268b380   N/A       0    0.10%        6        6        0       18       16        2        2        0        0        8        0        0         2        6         0        0         0         0
+     48      0x56009f1ef480     0       1    0.10%        6        6        0       14       14        0        0        0        0        7        1        0         0        6         0        0         0         0
+     49      0x56009f1fba80     0       1    0.10%        6        6        0       13       13        0        0        0        0        4        3        0         0        6         0        0         0         0
+     50      0x56009f205880     0       1    0.10%        6        6        0       18       14        4        4        0        0        6        2        0         0        6         0        0         0         0
+     51      0x56009f20a2c0     0       1    0.10%        6        6        0        9        9        0        0        0        0        1        2        0         0        6         0        0         0         0
+     52      0x56009f214f40     0       1    0.10%        6        6        0       17       16        1        1        0        0        7        3        0         0        6         0        0         0         0

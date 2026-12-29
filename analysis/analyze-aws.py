@@ -47,8 +47,9 @@ def show_curve(title, ratio, data, pipe, metric="ops"):
 print("# Dragonfly vs Redis vs Valkey — AWS capture analysis")
 print(f"\nc7i.metal-24xl (48 physical cores, Sapphire Rapids), client c7i.24xlarge, us-east-1.")
 print(f"Rows: {len(ROWS)}. Redis 8.2.8 / Valkey 8.1.9 (epoll), Dragonfly v1.40.1 (io_uring). — = not measured.")
-print("\n**The \"ceiling\" rows are too high.** Their clients only partly overlapped, so the sums overstate the"
-      "\ncluster. See \"Known limits\" in the README. The other rows are not affected.")
+print("\n**The \"ceiling\" rows were added up wrongly:** their clients only partly overlapped. At 48 shards they are 11 to"
+      "\n12% too high with 100 B and 56 to 57% with 1 KB, and with 1 KB also at 16 and 24 shards (12 to 23%). See"
+      "\n\"Correction\" and \"Known limits\" in the README. The other rows are not affected.")
 
 # 1. Scaling curves
 show_curve("SCALING — read-heavy pipelined", "1:10", "100", "16")
@@ -90,8 +91,8 @@ rr = med(by["redis-cluster"].get(48, [0]))
 rc = med(by["redis-cluster-sat"].get(48, [0]))
 print(f"- Dragonfly: {df/1e6:.1f}M | Redis realistic: {rr/1e6:.1f}M | Redis ceiling: {rc/1e6:.1f}M")
 print(f"- Dragonfly vs realistic cluster: **{df/rr:.1f}x**")
-print(f"- Dragonfly as fraction of the raw ceiling: **{df/rc*100:.0f}%** (the ceiling is too high, so the real share is larger)")
-print(f"- Ceiling vs Dragonfly: {rc/df:.1f}x (too high for the same reason; needs per-shard routing + a huge client)")
+print(f"- Dragonfly as fraction of the raw ceiling: **{df/rc*100:.0f}%** (of a ceiling that was measured wrongly, see above)")
+print(f"- Ceiling vs Dragonfly: {rc/df:.1f}x (from the same wrong number; needs per-shard routing + a huge client)")
 # crossover: where DF overtakes realistic cluster
 for c in CORES:
     if med(by["dragonfly-single"].get(c, [0])) > med(by["redis-cluster"].get(c, [0])):

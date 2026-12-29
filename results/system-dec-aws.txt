@@ -1,0 +1,80 @@
+# Both boxes of the 28 December 2026 capture, read while it ran.
+# The runs with and without a memory limit (runs-dec-aws-maxmemory.csv) came later that day from a second pair: the same
+# machine types, CPU, kernel and images, and the same 8 CPUs serve the client's network card. In addition it ran
+# kividb/kividb v1.3.1 sha256:c914d23b64195cf0c34b69479427c2300b5752156762bc5cd4b8bd3a1e33c58b
+
+=== server
+Linux 6.18.65-135.196.amzn2023.x86_64 x86_64
+PRETTY_NAME="Amazon Linux 2023.12.20261219"
+c7i.metal-24xl
+CPU(s):                                  96
+Model name:                              Intel(R) Xeon(R) Platinum 8488C
+Thread(s) per core:                      2
+Core(s) per socket:                      48
+Socket(s):                               1
+CPU max MHz:                             3800.0000
+CPU min MHz:                             800.0000
+L3 cache:                                105 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-95
+Mem:             188           2         183           0           2         184
+docker 25.0.18
+always madvise [never]
+kernel.io_uring_disabled = 0
+net.core.somaxconn = 1024
+net.ipv4.tcp_congestion_control = cubic
+net.core.default_qdisc = fq_codel
+net.ipv4.tcp_rmem = 4096	131072	33554432
+net.ipv4.tcp_wmem = 4096	20480	4194304
+driver: ena
+version: 2.17.4g
+Other:		n/a
+Combined:	16
+mtu 9001
+Adaptive RX: on  TX: n/a
+rx-usecs: 20
+tx-usecs: 64
+7 76 48 86 58 68 9 11 78 21 5 66 94 56 84 74 <- CPUs that serve the queues
+kividb-release v1.3.0 <none>
+valkey/valkey <none> sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+redis <none> sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
+ghcr.io/dragonflydb/dragonfly <none> sha256:5fb33b152ccf54d304e1914cb6b94e0a18f06a70140762f50ed51a63de49c858
+kividb/kividb <none> sha256:ce208efa5a1b31e0731e058aeee224c9d51efc2f681c201f58fbc10ed6fec42b
+kividb/kividb <none> sha256:ead1f5b8e54fdb01c6f2f2ab708c29abb65a9d5cdffc296e0cd625ced73499d7
+ghcr.io/microsoft/garnet <none> sha256:f6d69d6a298794a98760f2e0fd06ab9f4787aea85a1058d78dd8946f9a68405f
+redis <none> sha256:2f7462b9e93e0a7ae2edf3a0a0babc8a4d29f8bfc50849b906b7caaef925edc1
+redislabs/memtier_benchmark <none> sha256:5f15b74f657fd30ee73453af9caa1781de1614f4d934d46feee711dc19b758af
+eqalpha/keydb <none> sha256:6537505c42355ca1f571276bddf83f5b750f760f07b2a185a676481791e388ac
+
+=== client
+Linux 6.18.65-135.196.amzn2023.x86_64 x86_64
+PRETTY_NAME="Amazon Linux 2023.12.20261219"
+c7i.24xlarge
+CPU(s):                                  96
+Model name:                              Intel(R) Xeon(R) Platinum 8488C
+Thread(s) per core:                      2
+Core(s) per socket:                      48
+Socket(s):                               1
+L3 cache:                                105 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-95
+Mem:             185           1         183           0           1         182
+docker 25.0.18
+always [madvise] never
+kernel.io_uring_disabled = 0
+net.core.somaxconn = 4096
+net.ipv4.tcp_congestion_control = cubic
+net.core.default_qdisc = fq_codel
+net.ipv4.tcp_rmem = 4096	131072	33554432
+net.ipv4.tcp_wmem = 4096	20480	4194304
+driver: ena
+version: 2.17.4g
+Other:		n/a
+Combined:	8
+mtu 9001
+Adaptive RX: on  TX: n/a
+rx-usecs: 20
+tx-usecs: 64
+48 86 58 68 9 11 78 21 <- CPUs that serve the queues
+redis <none> sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
+redislabs/memtier_benchmark <none> sha256:5f15b74f657fd30ee73453af9caa1781de1614f4d934d46feee711dc19b758af

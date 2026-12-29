@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dragonfly vs Redis vs Valkey — Interactive Benchmark Explorer</title>
+<title>Redis vs Valkey vs KiviDB vs Garnet vs Dragonfly — Interactive Benchmark Explorer</title>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 <style>
   :root {
@@ -53,14 +53,14 @@
 <body>
 
 <header>
-  <h1>Dragonfly vs Redis vs Valkey — Benchmark Explorer</h1>
+  <h1>Redis, Valkey, KiviDB, Garnet, Dragonfly — Benchmark Explorer</h1>
   <span class="sub">48-core c7i.metal-24xl · client-side latency · medians across reps</span>
   <select id="f-dataset" title="Dataset"></select>
   <button id="resetBtn">Reset to headline view</button>
 </header>
 <div id="caveat" style="display:none"></div>
 
-<div id="loader">Loading <code>results/runs-aws.csv</code>…</div>
+<div id="loader">Loading…</div>
 
 <div id="app" style="display:none">
   <div id="filters">
@@ -100,19 +100,24 @@
 
 /* ---------- series identity & display ---------- */
 const SERIES_META = {
-  'dragonfly|single':      { label: 'Dragonfly (single process)', short: 'DF single', color: '#e4572e' },
-  'redis|cluster':         { label: 'Redis Cluster (realistic client)', short: 'Redis realistic', color: '#4c9be8' },
-  'redis|cluster-sat':     { label: 'Redis Cluster (fully driven ceiling)', short: 'Redis ceiling', color: '#1b5fa8' },
-  'valkey|cluster':        { label: 'Valkey Cluster (realistic client)', short: 'Valkey realistic', color: '#7ac74f' },
-  'valkey|cluster-sat':    { label: 'Valkey Cluster (fully driven ceiling)', short: 'Valkey ceiling', color: '#3e8914' },
-  'redis|single':          { label: 'Redis (one server)', short: 'Redis single', color: '#9cc7f2' },
-  'valkey|single':         { label: 'Valkey (one server)', short: 'Valkey single', color: '#b9e2a0' },
-  'keydb|single':          { label: 'KeyDB (multithreaded fork)', short: 'KeyDB', color: '#d4a017' },
-  'garnet|single':         { label: 'Garnet (Microsoft, .NET)', short: 'Garnet', color: '#b07cc6' },
-  'kividb|single':         { label: 'KiviDB', short: 'KiviDB', color: '#2bb3a3' },
+  'redis|cluster-sat':     { label: 'Redis Cluster (many clients)', short: 'Redis many', color: '#1b5fa8' },
+  'redis|cluster':         { label: 'Redis Cluster (one client)', short: 'Redis one', color: '#4c9be8' },
+  'valkey|cluster-sat':    { label: 'Valkey Cluster (many clients)', short: 'Valkey many', color: '#3e8914' },
+  'valkey|cluster':        { label: 'Valkey Cluster (one client)', short: 'Valkey one', color: '#7ac74f' },
+  'kividb|single-sat':     { label: 'KiviDB (many clients)', short: 'KiviDB many', color: '#157a6e' },
+  'kividb|single':         { label: 'KiviDB (one client)', short: 'KiviDB one', color: '#2bb3a3' },
+  'garnet|single-sat':     { label: 'Garnet (many clients)', short: 'Garnet many', color: '#7d4a94' },
+  'garnet|single':         { label: 'Garnet (one client)', short: 'Garnet one', color: '#b07cc6' },
+  'dragonfly|single-sat':  { label: 'Dragonfly (many clients)', short: 'DF many', color: '#a8321a' },
+  'dragonfly|single':      { label: 'Dragonfly (one client)', short: 'DF one', color: '#e4572e' },
+  'keydb|single':          { label: 'KeyDB (one client)', short: 'KeyDB', color: '#d4a017' },
+  'redis|single':          { label: 'Redis, one server', short: 'Redis single', color: '#9cc7f2' },
+  'valkey|single':         { label: 'Valkey, one server', short: 'Valkey single', color: '#b9e2a0' },
 };
 const ENGINE_COLORS = { dragonfly: '#e4572e', redis: '#4c9be8', valkey: '#7ac74f', keydb: '#d4a017', garnet: '#b07cc6', kividb: '#2bb3a3' };
-const MODE_CHIPS = { single: '1×', cluster: 'N×', 'cluster-sat': 'N×⚡' };
+const MODE_CHIPS = { single: '1×', 'single-sat': '1×⚡', cluster: 'N×', 'cluster-sat': 'N×⚡' };
+const MODE_LABELS = { 'single-sat': 'single, many clients', 'cluster-sat': 'cluster, many clients' };
+const LIMITS = { client: 'the client was full', 'network-cpus': "the client's network CPUs were full", link: 'the network link was full', none: 'nothing was full' };
 const seriesShort = k => (SERIES_META[k] || { short: k }).short;
 const seriesKey = r => r.engine + '|' + r.mode;
 const seriesLabel = k => (SERIES_META[k] || { label: k }).label;
@@ -124,24 +129,42 @@ const HEADLINE = { engines: null, modes: null, ratio: '1:10', data: '100', pipe:
 
 /* ---------- datasets: never silently mix captures made on different clients --- */
 const DATASETS = {
+  'december-2026': {
+    label: 'Redis, Valkey, KiviDB, Garnet, Dragonfly — December versions (Dec 28)',
+    file: 'results/runs-dec-aws.csv',
+    // Seven of the 20 cells with many clients at 48 cores were measured twice. Show the runs in which all of
+    // the client's CPUs handled its network traffic (note "spread"): in the others, eight full CPUs limited
+    // the clusters and Garnet.
+    keep: (r, all) => r.note.startsWith('spread') || !r.mode.endsWith('-sat') || !all.some(s => s.note.startsWith('spread') &&
+      ['engine', 'mode', 'cores_used', 'ratio', 'data_bytes', 'pipeline'].every(k => s[k] === r[k])),
+    source: '245 of 266 runs, AWS c7i.metal-24xl server + c7i.24xlarge client, 28 Dec 2026. Left out: 21 runs ' +
+            'at 48 cores that were repeated with the client\'s network traffic spread over all of its CPUs',
+    caveat: '● Filled point: the engine\'s cores were full, so this is its limit. ○ Hollow point: the client or the ' +
+            'network was full first, or nothing was, so the engine can do more. Hover to see which. Every engine had a ' +
+            '32 GB memory limit. KiviDB is faster without one: see the README.',
+  },
   'dragonfly-redis-valkey': {
-    label: 'Dragonfly vs Redis vs Valkey — published capture (Sep 1)',
+    label: 'Dragonfly vs Redis vs Valkey — September versions (Sep 1)',
     file: 'results/runs-aws.csv',
     keep: r => true,
+    wrong: a => a.mode === 'cluster-sat',   // the large tiles get a ⚠️
     source: '350 runs, AWS c7i.metal-24xl server + c7i.24xlarge client, 1 Sep 2026',
-    caveat: '⚠️ The "ceiling" series is too high: its clients started one after another and only partly ' +
-            'overlapped, so adding up their rates overstates the cluster. The 1 KB rows add up to more ' +
-            'than the 37.5 Gbps link can carry. See "Known limits" in the README. The other series are not affected.',
+    caveat: '⚠️ The "many clients" series was added up wrongly: its clients started one after another and only ' +
+            'partly overlapped. At 48 shards it is 11 to 12% too high with 100 B and 56 to 57% with 1 KB, and with ' +
+            '1 KB also at 16 and 24 shards (12 to 23%). See "Correction" in the README. The other series are not ' +
+            'affected. ◆ What was full was not recorded.',
   },
   'keydb-garnet-benchmark': {
     label: 'KeyDB vs Garnet (Microsoft) — session (Sep 9)',
     file: 'results/runs-session2-aws.csv',
     keep: r => (r.run_id || '').startsWith('20260909-') && r.note !== 'smoke',   // drop laptop tests and a 5 s check
+    wrong: a => a.mode === 'cluster-sat',
     source: '131 runs, AWS c7i.metal-24xl server + c7a.24xlarge client, 9 Sep 2026',
     caveat: '⚠️ Sep 9 session: client was c7a.24xlarge (AMD) with no placement group — ' +
             'c7i had no capacity that evening. The same Redis cluster got 6.9M from it, against 4.6M ' +
             'in the Sep 1 capture, so the two datasets are NOT comparable. Compare only within this ' +
-            'session. Its one "ceiling" point is too high, like those of Sep 1.',
+            'session. Its one "many clients" point comes from the script that was wrong on Sep 1 and was not ' +
+            'checked. ◆ What was full was not recorded.',
   },
 };
 
@@ -149,7 +172,7 @@ const DATASETS = {
 let ROWS = [];            // raw parsed rows
 let AGG = [];             // median-aggregated rows
 let charts = {};          // echarts instances
-const state = { engines: new Set(), modes: new Set(), ratio: '1:10', data: '100', pipe: '16', cores: '48', log: false, dataset: 'dragonfly-redis-valkey' };
+const state = { engines: new Set(), modes: new Set(), ratio: '1:10', data: '100', pipe: '16', cores: '48', log: false, dataset: 'december-2026' };
 
 /* ---------- csv ---------- */
 function parseCSV(text) {
@@ -184,6 +207,9 @@ function aggregate(rows) {
     const hits = g.filter(r => r.hit_rate !== '').map(r => +r.hit_rate);
     a.min_hit_rate = hits.length ? Math.min(...hits) : null;   // null: nothing was read (MSET)
     a.total_errors = g.reduce((s, r) => s + (parseInt(r.conn_errors) || 0), 0);
+    const limits = g.map(r => r.limit);   // only the December runs have it. The most frequent one; in a tie not "engine"
+    const often = l => limits.filter(x => x === l).length;
+    a.limit = [...limits].sort((x, y) => often(y) - often(x) || (x === 'engine') - (y === 'engine'))[0];
     out.push(a);
   }
   return out;
@@ -235,7 +261,10 @@ function lineByCores(id, field, name) {
   const coreLevels = [...new Set(rows.map(a => a.cores))].sort((x, y) => x - y);
   const series = keys.map(k => ({
     name: seriesLabel(k), type: 'line', symbolSize: 7, lineStyle: { width: 2.5 }, itemStyle: { color: seriesColor(k) },
-    data: coreLevels.map(c => { const a = rows.find(r => seriesKey(r) === k && r.cores === c); return a ? +a[field].toFixed(1) : null; }),
+    data: coreLevels.map(c => {
+      const a = rows.find(r => seriesKey(r) === k && r.cores === c);
+      return a ? { value: +a[field].toFixed(1), limit: a.limit, symbol: !a.limit ? 'diamond' : a.limit === 'engine' ? 'circle' : 'emptyCircle' } : null;
+    }),
     connectNulls: true,
   })).filter(s => s.data.some(v => v !== null));
   draw(id, {
@@ -243,7 +272,10 @@ function lineByCores(id, field, name) {
     grid: Object.assign({}, BASE.grid, { bottom: 48 }),
     xAxis: axis({ type: 'category', name: 'server cores', nameLocation: 'middle', nameGap: 26, data: coreLevels }),
     yAxis: axis({ type: state.log ? 'log' : 'value', name, axisLabel: { color: '#8b96ad', formatter: fmtOps }, min: state.log ? 1 : undefined }),
-    tooltip: Object.assign({}, BASE.tooltip, { valueFormatter: fmtOps }),
+    tooltip: Object.assign({}, BASE.tooltip, {
+      formatter: ps => `${ps[0].axisValue} cores<br>` + ps.filter(p => p.value !== undefined).map(p =>
+        `${p.marker}${p.seriesName}: <b>${fmtOps(p.value)}</b>${LIMITS[p.data.limit] ? ` — ${LIMITS[p.data.limit]}` : ''}`).join('<br>'),
+    }),
     series,
   }, !series.length);
 }
@@ -291,7 +323,7 @@ function healthChart() {
   });
   draw('c-health', {
     grid: Object.assign({}, BASE.grid, { left: 84, top: 34, bottom: 42 }),
-    xAxis: axis({ type: 'category', data: data.map(d => d.name), axisLabel: { color: '#8b96ad', interval: 0, fontSize: 11 } }),
+    xAxis: axis({ type: 'category', data: data.map(d => d.name), axisLabel: { color: '#8b96ad', interval: 0, fontSize: 11, width: 50, overflow: 'break' } }),
     yAxis: axis({ type: 'value', name: 'min hit rate', min: 0.99, max: 1.0 }),
     legend: { show: false },
     tooltip: Object.assign({}, BASE.tooltip, { trigger: 'item', formatter: p => `${seriesLabel(data[p.dataIndex].key)}<br>min hit rate: <b>${data[p.dataIndex].hit.toFixed(4)}</b><br>connection errors: <b>${data[p.dataIndex].err}</b>` }),
@@ -305,11 +337,13 @@ function kpis() {
   if (!rows.length) { set('kpi-tp', '–', 'no data'); set('kpi-p99', '–', 'no data'); set('kpi-eff', '–', 'no data'); return; }
   const ctx = `${state.cores} cores · ${RATIO_LABELS[state.ratio] || state.ratio} · ${state.data} B · p${state.pipe}`;
   const tp = rows.reduce((a, b) => a.ops_per_sec > b.ops_per_sec ? a : b);
-  set('kpi-tp', fmtOps(tp.ops_per_sec) + ' ops/s', seriesLabel(seriesKey(tp)) + ' · ' + ctx);
+  const floor = a => a.limit && a.limit !== 'engine' ? '≥ ' : '';   // the engine had room: a minimum
+  const mark = a => DATASETS[state.dataset]?.wrong?.(a) ? ' ⚠️' : '';
+  set('kpi-tp', floor(tp) + fmtOps(tp.ops_per_sec) + ' ops/s' + mark(tp), seriesLabel(seriesKey(tp)) + ' · ' + ctx);
   const lat = rows.reduce((a, b) => a.p99_ms < b.p99_ms ? a : b);
-  set('kpi-p99', fmtMs(lat.p99_ms), seriesLabel(seriesKey(lat)) + ' · ' + ctx);
+  set('kpi-p99', fmtMs(lat.p99_ms) + mark(lat), seriesLabel(seriesKey(lat)) + ' · ' + ctx);
   const eff = rows.reduce((a, b) => a.ops_per_core > b.ops_per_core ? a : b);
-  set('kpi-eff', fmtOps(eff.ops_per_core) + ' /core', seriesLabel(seriesKey(eff)) + ' · ' + ctx);
+  set('kpi-eff', floor(eff) + fmtOps(eff.ops_per_core) + ' /core' + mark(eff), seriesLabel(seriesKey(eff)) + ' · ' + ctx);
 }
 
 /* ---------- render all ---------- */
@@ -329,9 +363,9 @@ function buildFilters() {
   const modes = [...new Set(AGG.map(a => a.mode))].sort();
   const opt = (values, labelFn) => values.map(v => `<option value="${v}">${labelFn ? labelFn(v) : v}</option>`).join('');
 
-  const mkChecks = (elId, values, setRef, badge) => {
+  const mkChecks = (elId, values, setRef, badge, labels = {}) => {
     const el = document.getElementById(elId);
-    el.innerHTML = values.map(v => `<label><input type="checkbox" data-v="${v}" checked> ${badge(v)}${v}</label>`).join('');
+    el.innerHTML = values.map(v => `<label><input type="checkbox" data-v="${v}" checked> ${badge(v)}${labels[v] || v}</label>`).join('');
     setRef.clear();                       // stale values from a previous dataset must not linger
     values.forEach(v => setRef.add(v));
     el.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
@@ -345,7 +379,7 @@ function buildFilters() {
   mkChecks('f-engine', engines, state.engines,
     v => `<span class="dot" style="background:${ENGINE_COLORS[v] || '#c39bd3'}"></span> `);
   mkChecks('f-mode', modes, state.modes,
-    v => `<span class="mchip">${MODE_CHIPS[v] || '?'}</span> `);
+    v => `<span class="mchip">${MODE_CHIPS[v] || '?'}</span> `, MODE_LABELS);
 
   const selects = [
     ['f-ratio', [...new Set(AGG.map(a => a.ratio))].sort(), 'ratio', v => RATIO_LABELS[v] || v],
@@ -387,7 +421,8 @@ async function loadDataset(id) {
   state.dataset = id;
   const res = await fetch(ds.file);
   if (!res.ok) throw new Error(`${ds.file}: ${res.status}`);
-  ROWS = parseCSV(await res.text()).filter(ds.keep);
+  const all = parseCSV(await res.text());
+  ROWS = all.filter(r => ds.keep(r, all));
   AGG = aggregate(ROWS);
   showSource(ds.file.split('/').pop(), ds.file, ds.source);
   const cv = document.getElementById('caveat');
@@ -410,11 +445,11 @@ function initOnce() {
 }
 
 const initialDs = new URLSearchParams(location.search).get('ds');
-loadDataset(DATASETS[initialDs] ? initialDs : 'dragonfly-redis-valkey')
+loadDataset(DATASETS[initialDs] ? initialDs : 'december-2026')
   .then(initOnce)
   .catch(() => {
     document.getElementById('loader').innerHTML =
-      'Could not fetch <code>results/runs-aws.csv</code> (opening via file:// blocks fetch).<br>' +
+      'Could not fetch the results (opening via file:// blocks fetch).<br>' +
       'Pick the CSV manually: <input type="file" id="csvPick" accept=".csv">';
     document.getElementById('csvPick').addEventListener('change', e => {
       const f = e.target.files[0];

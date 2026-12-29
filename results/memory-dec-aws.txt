@@ -1,0 +1,20 @@
+Loading 1000000 keys x 100B (one repeated letter) into each engine, then reading used_memory...
+
+engine          used_memory      bytes/key       keys
+---------------------------------------------------------
+dragonfly         147207200          146.1    1000000
+redis             167370896          165.3    1000000
+valkey            169261856          167.1    1000000
+keydb             203667136          200.3    1000000
+kividb            148333879          146.9    1000000
+(bytes/key = (used_memory - empty_baseline) / distinct_keys)
+Loading 1000000 keys x 100B (random bytes) into each engine, then reading used_memory...
+
+engine          used_memory      bytes/key       keys
+---------------------------------------------------------
+dragonfly         163207200          162.1    1000000
+redis             167373424          165.3    1000000
+valkey            169254752          167.1    1000000
+keydb             203667136          200.3    1000000
+kividb            148335211          146.9    1000000
+(bytes/key = (used_memory - empty_baseline) / distinct_keys)

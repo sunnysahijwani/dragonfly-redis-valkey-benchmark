@@ -80,8 +80,8 @@ cd dragonfly-benchmark
 # transparent hugepages off (Redis warns about them at startup)
 echo never | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
 sudo sysctl -w vm.overcommit_memory=1
-sudo sysctl -w net.core.somaxconn=1024
 ```
+(Leave `net.core.somaxconn` at its default, 4096. The December capture still lowered it to 1024.)
 
 **Pre-pull the pinned images by digest** (server needs the engines; client needs memtier):
 ```bash
@@ -118,7 +118,8 @@ HOST_NET=1 SERVER_CPUS=0-47 SERVER_THREADS=48 CLIENT_CPUS=0-95 CLIENT_THREADS=48
 bash scripts/down.sh
 ```
 - `MAXMEMORY`: Dragonfly won't start with less than 256 MB a thread, so the 4 GB default stops
-  it above 16 threads.
+  it above 16 threads. `MAXMEMORY=0` means no limit (Dragonfly then sets its own, Garnet has no such setting).
+  It makes KiviDB 1.3 up to 25% faster, so say in your results which one you used.
 - `CLIENT_*`: the defaults (4 threads on CPUs 4-7) suit a laptop. On these boxes they measure
   the client, not the engine.
 - `run-phase-a.sh` runs up + bench + down on ONE box: use it only for the single-box fallback
@@ -189,8 +190,8 @@ SERVER_SSH=ec2-user@$SERVER_PRIVATE_IP SERVER_PRIVATE_IP=$SERVER_PRIVATE_IP \
   RATIOS="1:10 1:1" DATA_SIZES="100 1024" PIPELINES="1 16" \
   bash scripts/run-2box.sh sweep
 ```
-- These are the settings of the published September capture. 48 client threads were too few for
-  Garnet at 48 cores; for an engine that fast, try `CLIENT_THREADS=96 CLIENT_CONNS=10`.
+- These are the settings of the September capture; December's has the same client and `TEST_TIME=15`.
+  48 client threads are too few for KiviDB from 24 cores on and for Garnet at 48: use many clients, below.
 - `ENGINES` picks what runs (default `dragonfly:single redis:cluster valkey:cluster`); add
   `garnet:single`, `kividb:single` or `keydb:single` (which stops at 16 threads).
 - Preview first with `DRY_RUN=1` to see every server/client command without executing.
@@ -203,6 +204,27 @@ Then the cluster ceiling, one memtier per shard, into the same run id (the sweep
 SERVER_SSH=ec2-user@$SERVER_PRIVATE_IP SERVER_PRIVATE_IP=$SERVER_PRIVATE_IP \
   RUN_ID=<run_id> bash scripts/run-clustersat-sweep.sh
 ```
+
+And the same clients for a single process. One memtier process is the limit long before a fast engine
+is: with 96 threads it stopped near 20M ops/s, with the client's CPUs full and the server's not.
+```bash
+# SERVER:
+HOST_NET=1 SERVER_CPUS=0-47 SERVER_THREADS=48 MAXMEMORY=32gb bash scripts/up.sh kividb
+# CLIENT: 48 memtier processes, 2 threads x 15 connections each, like the 48-shard cluster gets
+HOST_NET=1 SERVER_CPUS=0-47 SERVER_THREADS=48 PIPELINES=16 TEST_TIME=15 \
+  bash scripts/single-saturate.sh kividb $SERVER_PRIVATE_IP 6379 48
+```
+
+⚠️ **Check the client's CPUs one by one, not their average** (`mpstat -P ALL 1`, package sysstat). A c7i.24xlarge
+receives through 8 queues and one CPU empties each. At 48 server cores those 8 were full at 34 to 36M
+ops/s with pipeline 16, and at about 2.7M without pipelining, while the others had room. Before the runs
+at full size, let all CPUs share that work:
+```bash
+# CLIENT:
+bash scripts/spread-network.sh on    # off puts it back
+```
+That took the Redis cluster from 36M to 44M ops/s. There the same 8 CPUs were full again and the 37.5 Gbps
+link nearly.
 
 ---
 
@@ -247,8 +269,8 @@ aws ec2 terminate-instances --instance-ids <server-id> <client-id>
 - [ ] Docker + harness + pinned images on both boxes; THP off on server
 - [ ] two-box path smoke-tested (one single-process engine, then a cluster)
 - [ ] `lscpu -e` → SERVER_CPUS = real physical cores, the same for every engine
-- [ ] ramp: server cores ~100% busy at the plateau, client not
-- [ ] core-scaling sweep 4→48 captured, then the cluster ceiling
+- [ ] ramp: server cores ~100% busy at the plateau, client not (no single client CPU full either)
+- [ ] core-scaling sweep 4→48 captured, then many clients, with `spread-network.sh on` at full size
 - [ ] cross-slot + memory captured on the server
 - [ ] `runs.csv` pulled back from the client
 - [ ] **instances terminated + billing verified**

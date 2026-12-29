@@ -172,9 +172,8 @@ Write-up: https://two-techies.com/blog/keydb-vs-garnet-benchmark
 ## What makes it fair
 
 - **Who asked for it:** KiviDB's founder, who also suggested the runs without a memory limit and saw the settings
-  and the main numbers before publication. I did this in my own time and wasn't paid for it. I have no financial
-  ties to any of these databases. The conclusions are my own, and the scripts and raw data are here so you can
-  check them.
+  and the main numbers before publication. I did this in my own time and have no financial ties to any of these
+  databases. The conclusions are my own, and the scripts and raw data are here so you can check them.
 - **Every engine gets both kinds of client**: one memtier process with 48 threads, and one small memtier
   process per server core. A cluster and a single process of the same size face the same clients, thread
   for thread.
